@@ -1,25 +1,6 @@
-const CDN = "https://" + "esm.sh/firebase@11.1.0";
-const { initializeApp } = await import(`${CDN}/app`);
-const {
-  getFirestore, collection, doc, setDoc, onSnapshot, query, where, serverTimestamp
-} = await import(`${CDN}/firestore`);
-
-// আপনার existing Firebase প্রজেক্ট কনফিগ (একই প্রজেক্টের আলাদা কালেকশন 'focus_rooms' ব্যবহার করবে)
-const firebaseConfig = {
-  apiKey: "AIzaSyBgCnrTscNWrlBSzL7QAEXN1QxWnbaNFXc",
-  authDomain: "ahz-focus-cafe." + "firebaseapp.com",
-  projectId: "ahz-focus-cafe",
-  storageBucket: "ahz-focus-cafe.firebasestorage.app",
-  messagingSenderId: "1096716110547",
-  appId: "1:1096716110547:web:46772d2100e1dd7fe16226",
-  measurementId: "G-VNB47Q38F9"
-};
-
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
 const $ = (id) => document.getElementById(id);
 
-/* ---------- 1. User Profile & Live Global Room ---------- */
+/* ---------- 1. User Profile & Local State (Instant Load) ---------- */
 let sessionId = localStorage.getItem("ahz_focus_uid");
 if (!sessionId) {
   sessionId = "user_" + Math.random().toString(36).slice(2, 10);
@@ -28,7 +9,7 @@ if (!sessionId) {
 
 let userProfile = JSON.parse(localStorage.getItem("ahz_focus_profile")) || {
   name: "Student #" + sessionId.slice(-4),
-  country: "🌍",
+  country: "🇷🇺",
   task: "Deep Focus Session"
 };
 
@@ -38,21 +19,23 @@ $("userTaskInput").value = userProfile.task;
 $("activeGoalDisplay").textContent = userProfile.task;
 
 let isFocusing = false;
+let syncPresenceFn = null;
 
-async function syncPresence() {
-  try {
-    await setDoc(doc(db, "focus_rooms", sessionId), {
-      name: userProfile.name,
-      country: userProfile.country,
-      task: userProfile.task,
-      focusing: isFocusing,
-      lastPing: Date.now(),
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-  } catch (err) {
-    console.warn("Presence offline mode:", err.message);
-  }
+function renderLocalUserOnly() {
+  $("onlineCount").textContent = "1";
+  const list = $("liveUsersList");
+  list.innerHTML = `
+    <div class="user-pill">
+      <span class="user-flag">${userProfile.country}</span>
+      <div class="user-meta">
+        <strong>${userProfile.name} (You)</strong>
+        <span>${userProfile.task}</span>
+      </div>
+      <span class="focus-chip">${isFocusing ? "Focusing" : "Online"}</span>
+    </div>
+  `;
 }
+renderLocalUserOnly();
 
 $("updateStatusBtn").onclick = () => {
   userProfile.name = $("userNameInput").value.trim() || "Anonymous";
@@ -60,45 +43,9 @@ $("updateStatusBtn").onclick = () => {
   userProfile.task = $("userTaskInput").value.trim() || "Studying";
   localStorage.setItem("ahz_focus_profile", JSON.stringify(userProfile));
   $("activeGoalDisplay").textContent = userProfile.task;
-  syncPresence();
+  renderLocalUserOnly();
+  syncPresenceFn?.();
 };
-
-syncPresence();
-setInterval(syncPresence, 25000);
-
-// Listen to active users worldwide (pinged within last 90 seconds)
-const activeQuery = query(collection(db, "focus_rooms"), where("lastPing", ">", Date.now() - 90000));
-onSnapshot(activeQuery, (snap) => {
-  const now = Date.now();
-  const users = snap.docs
-    .map(d => ({ id: d.id, ...d.data() }))
-    .filter(u => now - (u.lastPing || 0) < 90000);
-
-  $("onlineCount").textContent = Math.max(1, users.length);
-  const list = $("liveUsersList");
-  list.replaceChildren();
-
-  if (!users.length) {
-    list.innerHTML = `<p class="muted-text">You are leading the room! Invite friends to join.</p>`;
-    return;
-  }
-
-  for (const u of users) {
-    const div = document.createElement("div");
-    div.className = "user-pill";
-    div.innerHTML = `
-      <span class="user-flag">${u.country || "🌍"}</span>
-      <div class="user-meta">
-        <strong>${u.name} ${u.id === sessionId ? "(You)" : ""}</strong>
-        <span>${u.task || "Focusing..."}</span>
-      </div>
-      <span class="focus-chip">${u.focusing ? "Focusing" : "Online"}</span>
-    `;
-    list.append(div);
-  }
-}, () => {
-  $("onlineCount").textContent = "1";
-});
 
 /* ---------- 2. Pomodoro Timer & Daily Stats ---------- */
 let totalSeconds = 25 * 60;
@@ -143,16 +90,15 @@ document.querySelectorAll(".mode-btn").forEach(btn => {
 function startTimer() {
   if (timerInterval) return;
   isFocusing = currentMode === "focus";
-  syncPresence();
+  renderLocalUserOnly();
+  syncPresenceFn?.();
   $("startPauseBtn").textContent = "⏸ Pause";
   $("timerStateLabel").textContent = currentMode === "focus" ? "FOCUSING NOW..." : "RECHARGING...";
 
   timerInterval = setInterval(() => {
     remainingSeconds--;
     renderTimer();
-    if (remainingSeconds <= 0) {
-      completeSession();
-    }
+    if (remainingSeconds <= 0) completeSession();
   }, 1000);
 }
 
@@ -160,7 +106,8 @@ function pauseTimer() {
   clearInterval(timerInterval);
   timerInterval = null;
   isFocusing = false;
-  syncPresence();
+  renderLocalUserOnly();
+  syncPresenceFn?.();
   $("startPauseBtn").textContent = "▶ Start Focus";
   $("timerStateLabel").textContent = "PAUSED";
 }
@@ -173,7 +120,6 @@ $("resetTimerBtn").onclick = () => {
   renderTimer();
 };
 
-// Stats persistence
 const todayKey = new Date().toISOString().slice(0, 10);
 let stats = JSON.parse(localStorage.getItem("ahz_focus_stats")) || {
   date: todayKey, minutes: 0, sessions: 0, streak: 1
@@ -193,25 +139,26 @@ function renderStats() {
 renderStats();
 
 function playBell() {
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(528, ctx.currentTime);
-  gain.gain.setValueAtTime(0.4, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2.2);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + 2.2);
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(528, ctx.currentTime);
+    gain.gain.setValueAtTime(0.4, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2.2);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 2.2);
+  } catch {}
 }
 
 function completeSession() {
   pauseTimer();
   playBell();
   if (currentMode === "focus") {
-    const completedMins = Math.round(totalSeconds / 60);
-    stats.minutes += completedMins;
+    stats.minutes += Math.round(totalSeconds / 60);
     stats.sessions += 1;
     localStorage.setItem("ahz_focus_stats", JSON.stringify(stats));
     renderStats();
@@ -221,7 +168,7 @@ function completeSession() {
   alert(currentMode === "focus" ? "🎉 Focus session completed! Great job." : "☕ Break over! Ready for next focus?");
 }
 
-/* ---------- 3. Built-in Web Audio Ambient Soundscape Mixer ---------- */
+/* ---------- 3. Built-in Web Audio Soundscape Mixer ---------- */
 let audioCtx = null;
 const soundNodes = {};
 
@@ -254,9 +201,7 @@ function createNoiseBuffer(type) {
 function setSoundVolume(type, volume) {
   initAudio();
   if (volume <= 0) {
-    if (soundNodes[type]) {
-      soundNodes[type].gain.gain.value = 0;
-    }
+    if (soundNodes[type]) soundNodes[type].gain.gain.value = 0;
     return;
   }
 
@@ -266,7 +211,6 @@ function setSoundVolume(type, volume) {
     gain.connect(audioCtx.destination);
 
     if (type === "binaural") {
-      // 200Hz Left + 240Hz Right = 40Hz Gamma Focus Beat
       const oscL = audioCtx.createOscillator();
       const oscR = audioCtx.createOscillator();
       const merger = audioCtx.createChannelMerger(2);
@@ -298,9 +242,7 @@ function setSoundVolume(type, volume) {
 }
 
 document.querySelectorAll(".sound-slider").forEach(slider => {
-  slider.oninput = (e) => {
-    setSoundVolume(e.target.dataset.sound, parseFloat(e.target.value));
-  };
+  slider.oninput = (e) => setSoundVolume(e.target.dataset.sound, parseFloat(e.target.value));
 });
 
 $("muteAllBtn").onclick = () => {
@@ -330,7 +272,8 @@ function renderTasks() {
       if (!tasks[idx].done) {
         userProfile.task = tasks[idx].text;
         $("activeGoalDisplay").textContent = t.text;
-        syncPresence();
+        renderLocalUserOnly();
+        syncPresenceFn?.();
       }
       saveTasks();
     };
@@ -338,15 +281,11 @@ function renderTasks() {
     const del = document.createElement("button");
     del.className = "del-task";
     del.textContent = "✕";
-    del.onclick = () => {
-      tasks.splice(idx, 1);
-      saveTasks();
-    };
+    del.onclick = () => { tasks.splice(idx, 1); saveTasks(); };
 
     li.append(span, del);
     list.append(li);
   });
-
   $("taskCounter").textContent = `${doneCount}/${tasks.length}`;
 }
 
@@ -363,15 +302,14 @@ $("taskForm").onsubmit = (e) => {
   $("newTaskInput").value = "";
   userProfile.task = text;
   $("activeGoalDisplay").textContent = text;
-  syncPresence();
+  renderLocalUserOnly();
+  syncPresenceFn?.();
   saveTasks();
 };
 renderTasks();
 
 /* ---------- 5. Themes & Rain Animation ---------- */
-$("themeSelect").onchange = (e) => {
-  document.body.className = e.target.value;
-};
+$("themeSelect").onchange = (e) => { document.body.className = e.target.value; };
 
 const rainCanvas = $("rainCanvas");
 const rCtx = rainCanvas.getContext("2d");
@@ -400,10 +338,7 @@ function animateRain() {
     rCtx.lineTo(d.x - 1, d.y + d.len);
     rCtx.stroke();
     d.y += d.speed;
-    if (d.y > rainCanvas.height) {
-      d.y = -20;
-      d.x = Math.random() * rainCanvas.width;
-    }
+    if (d.y > rainCanvas.height) { d.y = -20; d.x = Math.random() * rainCanvas.width; }
   }
   requestAnimationFrame(animateRain);
 }
@@ -460,3 +395,62 @@ $("downloadCardBtn").onclick = () => {
 };
 
 renderTimer();
+
+/* ---------- 7. Non-Blocking Firebase Live Sync ---------- */
+(async function connectLiveRoom() {
+  try {
+    const CDN = "https://" + "esm.sh/firebase@11.1.0";
+    const { initializeApp } = await import(`${CDN}/app`);
+    const { getFirestore, collection, doc, setDoc, onSnapshot, query, where, serverTimestamp } = await import(`${CDN}/firestore`);
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBgCnrTscNWrlBSzL7QAEXN1QxWnbaNFXc",
+      authDomain: "ahz-focus-cafe." + "firebaseapp.com",
+      projectId: "ahz-focus-cafe",
+      storageBucket: "ahz-focus-cafe.firebasestorage.app",
+      messagingSenderId: "1096716110547",
+      appId: "1:1096716110547:web:46772d2100e1dd7fe16226",
+      measurementId: "G-VNB47Q38F9"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    syncPresenceFn = async () => {
+      try {
+        await setDoc(doc(db, "focus_rooms", sessionId), {
+          name: userProfile.name, country: userProfile.country, task: userProfile.task,
+          focusing: isFocusing, lastPing: Date.now(), updatedAt: serverTimestamp()
+        }, { merge: true });
+      } catch {}
+    };
+
+    syncPresenceFn();
+    setInterval(syncPresenceFn, 25000);
+
+    const activeQuery = query(collection(db, "focus_rooms"), where("lastPing", ">", Date.now() - 90000));
+    onSnapshot(activeQuery, (snap) => {
+      const now = Date.now();
+      const users = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => now - (u.lastPing || 0) < 90000);
+      if (!users.length) return;
+      $("onlineCount").textContent = users.length;
+      const list = $("liveUsersList");
+      list.replaceChildren();
+      for (const u of users) {
+        const div = document.createElement("div");
+        div.className = "user-pill";
+        div.innerHTML = `
+          <span class="user-flag">${u.country || "🌍"}</span>
+          <div class="user-meta">
+            <strong>${u.name} ${u.id === sessionId ? "(You)" : ""}</strong>
+            <span>${u.task || "Focusing..."}</span>
+          </div>
+          <span class="focus-chip">${u.focusing ? "Focusing" : "Online"}</span>
+        `;
+        list.append(div);
+      }
+    });
+  } catch (e) {
+    console.warn("Running in instant local mode:", e.message);
+  }
+})();
