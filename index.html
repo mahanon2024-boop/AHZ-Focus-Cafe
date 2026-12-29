@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="AHZ Focus Café - Live Silent Co-Working, Pomodoro Timer & Ambient Sounds.">
+  <title>AHZ Focus Café · Live Study & Work Room</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-midnight">
+
+  <!-- Animated Background Overlay -->
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <canvas id="rainCanvas"></canvas>
+
+  <!-- Top Navbar -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-icon">☕</span>
+      <div>
+        <h1>AHZ Focus Café</h1>
+        <p class="live-badge"><span class="pulse-dot"></span> <span id="onlineCount">1</span> focusing worldwide</p>
+      </div>
+    </div>
+
+    <div class="top-controls">
+      <select id="themeSelect" class="glass-select" title="Change Atmosphere">
+        <option value="theme-midnight">🌌 Midnight Lofi</option>
+        <option value="theme-rainy">🌧️ Rainy Café</option>
+        <option value="theme-forest">🌲 Forest Cabin</option>
+        <option value="theme-sunset">🌅 Warm Sunset</option>
+      </select>
+      <button id="shareCardBtn" class="glass-btn" type="button">📸 Share Progress</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace Grid -->
+  <main class="workspace">
+
+    <!-- Left Panel: Global Live Community -->
+    <section class="glass-card community-panel">
+      <div class="card-header">
+        <h2>🌍 Live Study Room</h2>
+        <span class="tag">Real-time</span>
+      </div>
+
+      <!-- User Status Setup -->
+      <div class="my-status-box">
+        <div class="status-row">
+          <select id="countrySelect" class="glass-select small">
+            <option value="🇧🇩">🇧🇩 BD</option>
+            <option value="🇷🇺">🇷🇺 RU</option>
+            <option value="🇺🇸">🇺🇸 US</option>
+            <option value="🇮🇳">🇮🇳 IN</option>
+            <option value="🇬🇧">🇬🇧 UK</option>
+            <option value="🇩🇪">🇩🇪 DE</option>
+            <option value="🇯🇵">🇯🇵 JP</option>
+            <option value="🇰🇷">🇰🇷 KR</option>
+            <option value="🇨🇦">🇨🇦 CA</option>
+            <option value="🌍">🌍 Global</option>
+          </select>
+          <input id="userNameInput" type="text" maxlength="20" placeholder="Your nickname...">
+        </div>
+        <div class="status-row">
+          <input id="userTaskInput" type="text" maxlength="40" placeholder="What are you working on?">
+          <button id="updateStatusBtn" class="accent-btn small" type="button">Set</button>
+        </div>
+      </div>
+
+      <!-- Live Feed -->
+      <div id="liveUsersList" class="live-users-list">
+        <p class="muted-text">Connecting to global room...</p>
+      </div>
+
+      <!-- Monetization / Ad Slot -->
+      <div id="adSlot" class="ad-box">
+        <span class="ad-label">Sponsored</span>
+        <!-- আপনার Adsterra বা Monetag ব্যানার কোড এখানে বসাবেন -->
+        <p class="ad-text">Focus better · Stay consistent</p>
+      </div>
+    </section>
+
+    <!-- Center Panel: Pomodoro Timer & Stats -->
+    <section class="glass-card timer-panel">
+      <div class="mode-tabs">
+        <button class="mode-btn active" data-minutes="25" data-mode="focus">Focus (25m)</button>
+        <button class="mode-btn" data-minutes="50" data-mode="focus">Deep Work (50m)</button>
+        <button class="mode-btn" data-minutes="5" data-mode="break">Short Break (5m)</button>
+        <button class="mode-btn" data-minutes="15" data-mode="break">Long Break (15m)</button>
+      </div>
+
+      <div class="timer-circle">
+        <svg class="progress-ring" width="260" height="260">
+          <circle class="ring-bg" stroke="rgba(255,255,255,0.1)" stroke-width="8" fill="transparent" r="118" cx="130" cy="130"/>
+          <circle id="progressRing" class="ring-fill" stroke="#8b5cf6" stroke-width="8" stroke-linecap="round" fill="transparent" r="118" cx="130" cy="130"/>
+        </svg>
+        <div class="timer-content">
+          <span id="timerStateLabel" class="state-label">READY TO FOCUS</span>
+          <div id="timerDisplay" class="time-text">25:00</div>
+          <span id="activeGoalDisplay" class="active-goal">No active task selected</span>
+        </div>
+      </div>
+
+      <div class="timer-actions">
+        <button id="startPauseBtn" class="primary-glow-btn" type="button">▶ Start Focus</button>
+        <button id="resetTimerBtn" class="glass-btn" type="button">↺ Reset</button>
+      </div>
+
+      <!-- Daily Stats -->
+      <div class="stats-grid">
+        <div class="stat-item">
+          <strong id="todayMinutes">0m</strong>
+          <span>Today's Focus</span>
+        </div>
+        <div class="stat-item">
+          <strong id="sessionsCount">0</strong>
+          <span>Sessions</span>
+        </div>
+        <div class="stat-item">
+          <strong id="streakCount">1 🔥</strong>
+          <span>Day Streak</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Panel: Ambient Sound Mixer & Tasks -->
+    <section class="right-column">
+
+      <!-- Ambient Sound Mixer -->
+      <div class="glass-card sound-panel">
+        <div class="card-header">
+          <h2>🎧 Soundscape Mixer</h2>
+          <button id="muteAllBtn" class="glass-btn small" type="button">🔇 Stop All</button>
+        </div>
+
+        <div class="sound-list">
+          <div class="sound-item">
+            <span>🌧️ Soft Rain</span>
+            <input type="range" class="sound-slider" data-sound="rain" min="0" max="1" step="0.05" value="0">
+          </div>
+          <div class="sound-item">
+            <span>🌊 Deep Brown Noise</span>
+            <input type="range" class="sound-slider" data-sound="brown" min="0" max="1" step="0.05" value="0">
+          </div>
+          <div class="sound-item">
+            <span>🍃 Night Breeze</span>
+            <input type="range" class="sound-slider" data-sound="wind" min="0" max="1" step="0.05" value="0">
+          </div>
+          <div class="sound-item">
+            <span>🧠 40Hz Focus Beat</span>
+            <input type="range" class="sound-slider" data-sound="binaural" min="0" max="1" step="0.05" value="0">
+          </div>
+        </div>
+      </div>
+
+      <!-- Session Tasks -->
+      <div class="glass-card tasks-panel">
+        <div class="card-header">
+          <h2>✅ Session Goals</h2>
+          <span id="taskCounter" class="tag">0/0</span>
+        </div>
+
+        <form id="taskForm" class="task-form">
+          <input id="newTaskInput" type="text" maxlength="60" placeholder="Add a goal for this session..." required>
+          <button class="accent-btn" type="submit">+</button>
+        </form>
+
+        <ul id="taskList" class="task-list"></ul>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Share Card Modal -->
+  <div id="shareModal" class="modal hidden">
+    <div class="modal-box glass-card">
+      <h3>🎉 Your Focus Summary Card</h3>
+      <p class="muted-text">Download & share on Instagram, TikTok, or Telegram!</p>
+      <canvas id="shareCanvas" width="600" height="340"></canvas>
+      <div class="modal-btns">
+        <button id="downloadCardBtn" class="primary-glow-btn" type="button">⬇ Download PNG</button>
+        <button id="closeShareBtn" class="glass-btn" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>
